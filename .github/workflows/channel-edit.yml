@@ -1,0 +1,73 @@
+name: EAS Channel Edit (reusable)
+
+# Point an EAS channel at a specific branch.
+# Useful for manually routing development/preview channels to a feature branch.
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        description: 'EAS channel to reroute (development | preview | production)'
+        type: string
+        required: true
+      branch:
+        description: 'EAS branch to point the channel at'
+        type: string
+        required: true
+      node_version:
+        description: 'Node.js version'
+        type: string
+        default: '20'
+      npm_flags:
+        description: 'Extra flags for npm ci (e.g. --legacy-peer-deps)'
+        type: string
+        default: ''
+    secrets:
+      EXPO_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'EAS channel to reroute'
+        required: true
+        type: choice
+        options: [development, preview, production]
+      branch:
+        description: 'EAS branch to point the channel at'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  channel-edit:
+    name: Route ${{ inputs.channel }} → ${{ inputs.branch }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node_version || '20' }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci ${{ inputs.npm_flags }}
+
+      - name: Setup EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Edit channel
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          eas channel:edit "$CHANNEL" --branch "$BRANCH" --non-interactive
+          echo "✓ $CHANNEL channel now points at branch: $BRANCH"

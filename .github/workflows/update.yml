@@ -1,0 +1,75 @@
+name: EAS Update (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      platform:
+        description: 'Platform to publish (all | ios | android)'
+        type: string
+        default: 'all'
+      branch_override:
+        description: 'EAS branch name — defaults to the calling repo git ref'
+        type: string
+        default: ''
+      message_override:
+        description: 'Update message — defaults to the calling repo commit message'
+        type: string
+        default: ''
+      auto_route_production:
+        description: 'Point production channel at main when ref is main'
+        type: boolean
+        default: true
+      node_version:
+        description: 'Node.js version'
+        type: string
+        default: '20'
+      npm_flags:
+        description: 'Extra flags for npm ci (e.g. --legacy-peer-deps)'
+        type: string
+        default: ''
+    secrets:
+      EXPO_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: Publish OTA update (${{ inputs.platform }})
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node_version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci ${{ inputs.npm_flags }}
+
+      - name: Setup EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Publish update
+        env:
+          BRANCH_NAME: ${{ inputs.branch_override != '' && inputs.branch_override || github.ref_name }}
+          COMMIT_MESSAGE: ${{ inputs.message_override != '' && inputs.message_override || github.event.head_commit.message }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          eas update \
+            --branch "$BRANCH_NAME" \
+            --message "$COMMIT_MESSAGE" \
+            --platform "$PLATFORM" \
+            --non-interactive
+
+      - name: Point production channel at main
+        if: inputs.auto_route_production && github.ref_name == 'main'
+        run: eas channel:edit production --branch main --non-interactive

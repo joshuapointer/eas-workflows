@@ -1,0 +1,75 @@
+name: EAS Build (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      profile:
+        description: 'Build profile (development | preview | production)'
+        type: string
+        required: true
+      platform:
+        description: 'Platform to build (all | ios | android)'
+        type: string
+        default: 'all'
+      auto_submit:
+        description: 'Submit to stores after build (production only)'
+        type: boolean
+        default: false
+      node_version:
+        description: 'Node.js version'
+        type: string
+        default: '20'
+      npm_flags:
+        description: 'Extra flags for npm ci (e.g. --legacy-peer-deps)'
+        type: string
+        default: ''
+    secrets:
+      EXPO_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ inputs.profile }} / ${{ inputs.platform }})
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node_version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci ${{ inputs.npm_flags }}
+
+      - name: Setup EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Build
+        env:
+          PROFILE: ${{ inputs.profile }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          eas build \
+            --profile "$PROFILE" \
+            --platform "$PLATFORM" \
+            --non-interactive
+
+      - name: Submit to stores
+        if: inputs.auto_submit && inputs.profile == 'production'
+        env:
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          eas submit \
+            --platform "$PLATFORM" \
+            --latest \
+            --non-interactive
